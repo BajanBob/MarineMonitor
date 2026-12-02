@@ -3,11 +3,13 @@ channel plan and decodes its USB audio. Each radio hears one frequency at a time
   ais-scan  AIS 1 and AIS 2 alternately (dwell seconds each)    ais-a / ais-b  one AIS channel only
   dsc70     VHF DSC Ch 70 (software decoder; the UM435 also watches Ch 70 as Band A)
   ais-dsc   AIS 1, AIS 2 and DSC Ch 70 in turn                   hf-dsc  MF/HF DSC distress frequencies in turn
+  pic       COFDMTV pictures (Shredpix / Tradewind) on the picture frequency (IC-9100 14.233 USB, TH-D74 145.500 FM)
 """
 import threading, time
 from dataclasses import dataclass
 import numpy as np
 import mmdsp
+import cofdmtv
 
 
 @dataclass(frozen=True)
@@ -16,7 +18,7 @@ class Chan:
     freq: int          # assigned frequency (Hz)
     dial: int          # what the radio is tuned to
     mode: str          # FM or USB
-    kind: str          # 'ais' | 'dsc-vhf' | 'dsc-hf'
+    kind: str          # 'ais' | 'dsc-vhf' | 'dsc-hf' | 'pic'
     ais_ch: str = ''
 
 
@@ -27,16 +29,21 @@ HFDSC = [Chan(f'HF DSC {k:g} kHz', int(k * 1000), int(k * 1000) - 1700, 'USB', '
 
 def plans(label='IC-9100'):
     dsc70 = Chan(f'DSC Ch 70 ({label})', 156_525_000, 156_525_000, 'FM', 'dsc-vhf')
-    return {'ais-scan': [AIS1, AIS2], 'ais-a': [AIS1], 'ais-b': [AIS2], 'dsc70': [dsc70], 'ais-dsc': [AIS1, AIS2, dsc70], 'hf-dsc': HFDSC}
+    pic = (Chan(f'Pictures 14.233 USB ({label})', 14_233_000, 14_233_000, 'USB', 'pic') if label == 'IC-9100'
+           else Chan(f'Pictures 145.500 FM ({label})', 145_500_000, 145_500_000, 'FM', 'pic'))
+    return {'ais-scan': [AIS1, AIS2], 'ais-a': [AIS1], 'ais-b': [AIS2], 'dsc70': [dsc70], 'ais-dsc': [AIS1, AIS2, dsc70], 'hf-dsc': HFDSC,
+            'pic': [pic]}
 
 
 PLANS = plans()
-MODE_NAMES = {'ais-scan': 'AIS scan (87B ⇄ 88B)', 'ais-a': 'AIS 1 only (Ch 87B)', 'ais-b': 'AIS 2 only (Ch 88B)', 'dsc70': 'DSC Ch 70', 'ais-dsc': 'AIS 1 → AIS 2 → DSC 70', 'hf-dsc': 'MF/HF DSC scan'}
+MODE_NAMES = {'ais-scan': 'AIS scan (87B ⇄ 88B)', 'ais-a': 'AIS 1 only (Ch 87B)', 'ais-b': 'AIS 2 only (Ch 88B)', 'dsc70': 'DSC Ch 70', 'ais-dsc': 'AIS 1 → AIS 2 → DSC 70', 'hf-dsc': 'MF/HF DSC scan', 'pic': 'Pictures (COFDMTV)'}
 
 
 class SoftReceiver:
-    def __init__(self, emit, rig=None, rate=48000, mode='ais-scan', dwell=20.0, label='IC-9100', key='ic9100'):
+    def __init__(self, emit, rig=None, rate=48000, mode='ais-scan', dwell=20.0, label='IC-9100', key='ic9100', on_picture=None):
         self.emit, self.rig, self.rate, self.label, self.key = emit, rig, rate, label, key
+        self.on_picture = on_picture
+        self.pic = None
         self.plans = plans(label)
         self.dwell = dwell
         self.buf = np.zeros(0)
@@ -77,6 +84,14 @@ class SoftReceiver:
 
     def feed(self, samples):
         """Audio from the radio (float, -1..1). Decodes every ~2 s (HF: ~10 s) with overlap."""
+        if self.chan.kind == 'pic':
+            if self.pic is None:       # decode on its own thread: a picture takes a few seconds to decode
+                self.pic = PictureWorker(self.rate, lambda p: self.on_picture and self.on_picture(p, self.chan))
+            self.pic.put(samples)
+            return
+        if self.pic is not None:
+            self.pic.stop()
+            self.pic = None
         with self.lock:
             self.buf = np.concatenate([self.buf, np.asarray(samples, dtype=float)])
             span = 12 if self.chan.kind == 'dsc-hf' else 2
@@ -101,6 +116,8 @@ class SoftReceiver:
 
     def _decode(self):
         c, a = self.chan, self.buf
+        if c.kind == 'pic':
+            return
         if len(a) < self.rate * 0.05:
             return
         if c.kind == 'ais':
@@ -112,6 +129,43 @@ class SoftReceiver:
             for call in mmdsp.decode_dsc(a, self.rate, mmdsp.VHF if c.kind == 'dsc-vhf' else mmdsp.HF):
                 if self._new(call['nmea']):
                     self.emit(call['nmea'], c.name, {'to': call.get('to'), 'area': call.get('area'), 'freq': c.freq})
+
+
+class PictureWorker:
+    """COFDMTV receiver fed from the audio callback without blocking it."""
+
+    def __init__(self, rate, on_picture):
+        import queue
+        self.q, self.rx, self.on_picture = queue.Queue(maxsize=400), cofdmtv.Receiver(rate), on_picture
+        self.stopped = False
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def put(self, x):
+        try:
+            self.q.put_nowait(np.asarray(x, dtype=float).ravel())
+        except Exception:
+            pass
+
+    def stop(self):
+        self.stopped = True
+
+    def _loop(self):
+        import queue
+        pend, n = [], 0
+        while not self.stopped:
+            try:
+                x = self.q.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            pend.append(x); n += len(x)
+            if n < self.rx.rate // 2:
+                continue
+            y = np.concatenate(pend); pend, n = [], 0
+            try:
+                for p in self.rx.process(y):
+                    self.on_picture(p)
+            except Exception as e:  # noqa: BLE001 - a bad picture must not stop the receiver
+                print(f'picture decoder: {e}')
 
 
 def run_audio(rx, device=None, channel=0, stop=None):

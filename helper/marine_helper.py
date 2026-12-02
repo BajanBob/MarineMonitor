@@ -71,6 +71,25 @@ class Hub:
             self.lines.append(line)
         await self.broadcast({"type": "nmea", "line": line, **({"to": extra.get("to"), "area": extra.get("area"), "freq": extra.get("freq")} if extra else {})})
 
+    async def picture(self, p, band=None):
+        """A COFDMTV picture decoded by a software receiver: keep the last few, show them, send them to the relay."""
+        import base64, cofdmtv
+        kind = cofdmtv.picture_kind(p["payload"])
+        data = bytes(p["payload"])
+        if kind == "jpg":
+            i = data.rfind(b"\xff\xd9"); data = data[:i + 2] if i > 0 else data
+        elif kind == "png":
+            i = data.find(b"IEND"); data = data[:i + 8] if i > 0 else data
+        else:
+            data = data.rstrip(b"\0")
+        pic = {"call": p["call"], "mode": p["mode"], "snr": p.get("snr_db"), "ext": kind, "t": int(time.time() * 1000),
+               "band": band, "data": base64.b64encode(data).decode()}
+        if band: self.heard(band)
+        self.pictures = ([pic] + getattr(self, "pictures", []))[:12]
+        self.pic_out = getattr(self, "pic_out", []) + [pic]
+        print(f"Picture received from {pic['call']} (COFDMTV mode {pic['mode']}, {len(data)} bytes)")
+        await self.broadcast({"type": "picture", **pic})
+
     async def alert(self, kind, **fields):
         band = {"navtex": "NAVTEX (international)", "egc": "Inmarsat-C EGC SafetyNET", "epirb": "EPIRB / PLB (COSPAS-SARSAT)"}[kind]
         self.heard(band)
@@ -138,10 +157,11 @@ class Hub:
         """Send what was heard to the relay every few seconds (only if a relay and key are set)."""
         while self.relay and self.feed_key:
             await asyncio.sleep(5)
-            if not self.lines and not self.alerts and int(time.time()) % 60 > 5: continue
+            pics = getattr(self, "pic_out", [])
+            if not self.lines and not self.alerts and not pics and int(time.time()) % 60 > 5: continue
             st = self.status()
-            body = json.dumps({"lines": self.lines[:2000], "alerts": self.alerts[:200], "bands": st["bands"], "rx": st["rx"], "rigs": st["rigs"], "net": st["net"], "forwards": st["forwards"]}).encode()
-            self.lines, self.alerts = self.lines[2000:], self.alerts[200:]
+            body = json.dumps({"lines": self.lines[:2000], "alerts": self.alerts[:200], "pictures": pics[:4], "bands": st["bands"], "rx": st["rx"], "rigs": st["rigs"], "net": st["net"], "forwards": st["forwards"]}).encode()
+            self.lines, self.alerts, self.pic_out = self.lines[2000:], self.alerts[200:], pics[4:]
             req = urllib.request.Request(self.relay.rstrip("/") + "/api/feed", data=body, method="POST",
                                          headers={"content-type": "application/json", "x-feed-key": self.feed_key})
             try:
@@ -261,6 +281,8 @@ async def main():
             async def handler(ws, *_):
                 hub.clients.add(ws)
                 await ws.send(json.dumps(hub.status()))
+                for pic in reversed(getattr(hub, "pictures", [])):
+                    await ws.send(json.dumps({"type": "picture", **pic}))
                 try:
                     async for raw in ws:
                         try: await hub.command(json.loads(raw))

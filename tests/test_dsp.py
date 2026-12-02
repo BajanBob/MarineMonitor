@@ -278,5 +278,26 @@ class Scan(unittest.TestCase):
         self.assertTrue(heard[-1][1].startswith('$CDDSC,20,'))
 
 
+
+class PictureTest(unittest.TestCase):
+  def test_pictures(self):
+    """A COFDMTV picture heard on the picture channel reaches on_picture once."""
+    import time, cofdmtv, receiver
+    jpg = b"\xff\xd8\xff\xe0" + bytes(range(256)) * 8 + b"\xff\xd9"
+    got = []
+    rx = receiver.SoftReceiver(lambda *a: None, mode='pic', label='IC-9100', on_picture=lambda p, ch: got.append((p, ch)))
+    assert rx.chan.freq == 14_233_000 and rx.chan.mode == 'USB'
+    a = np.concatenate([np.zeros(24000), cofdmtv.encode(jpg, '8P5AB', 8, 48000, level=0.5), np.zeros(96000)])
+    a = a + np.random.default_rng(1).normal(0, 0.01, len(a))
+    for i in range(0, len(a), 4800):
+        rx.feed(a[i:i + 4800])
+        while rx.pic.q.qsize() > 100:
+            time.sleep(0.02)
+    t0 = time.time()
+    while not got and time.time() - t0 < 60:
+        time.sleep(0.2)
+    assert got and got[0][0]['call'] == '8P5AB' and got[0][0]['payload'][:len(jpg)] == jpg
+    print('pictures ok')
+
 if __name__ == '__main__':
     unittest.main()

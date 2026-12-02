@@ -56,6 +56,11 @@ test('internet AIS (AISStream format) and direct-RF feed are merged per ship, wi
     assert.deepEqual(alerts.map((a) => a.kind).sort(), ['dsc', 'egc', 'epirb', 'navtex']);
     assert.equal(alerts.find((a) => a.kind === 'dsc').level, 'distress');
     const st = await (await fetch(`${base}/api/status`)).json(); assert.equal(st.ais.enabled, false); assert.ok(st.rfFeed.last);
+    // COFDMTV pictures from the station: only small pictures of a known type are kept
+    const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]).toString('base64');
+    await post({ lines: [], pictures: [{ call: '8p5ab-10', mode: 8, snr: 12.34, ext: 'jpg', t: 1, data: jpg }, { call: 'X', ext: 'exe', data: 'TVqQ' }, { call: 'Y', ext: 'png', data: jpg }] });
+    const { pictures } = await (await fetch(`${base}/api/pictures`)).json();
+    assert.equal(pictures.length, 1); assert.equal(pictures[0].call, '8P5AB-10'); assert.equal(pictures[0].snr, 12.3); assert.equal(pictures[0].data, jpg);
   } finally { s.close(); }
 });
 

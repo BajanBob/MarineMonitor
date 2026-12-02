@@ -119,3 +119,8 @@ body.red-alert main { box-shadow: inset 0 0 0 4px #ff2a3a; animation: redpulse 1
 .radio .check { display: flex; gap: 6px; align-items: center; }
 .cmdline { white-space: pre-wrap; overflow-wrap: anywhere; font: .8rem/1.4 ui-monospace, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; user-select: all; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
+
+.pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+.pics figure{margin:0;border:1px solid var(--line,#2a3a4a);border-radius:8px;overflow:hidden;background:#000}
+.pics img{display:block;width:100%;height:auto;max-height:200px;object-fit:contain}
+.pics figcaption{font-size:12px;padding:4px 6px;background:var(--card,#101820)}

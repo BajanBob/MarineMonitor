@@ -129,7 +129,8 @@ class Station:
             print(f'{LABELS[key]} control port {c["port"]}: {e}. Decoding audio without tuning.', file=sys.stderr)
             rig = make(None)
         emit = lambda line, band, extra=None: asyncio.run_coroutine_threadsafe(self.hub.nmea(line, band, extra), self.loop)
-        rx = receiver.SoftReceiver(emit, rig=rig, mode=c['mode'], dwell=c['dwell'], label=LABELS[key], key=key)
+        pic = lambda p, chan: asyncio.run_coroutine_threadsafe(self.hub.picture(p, chan.name), self.loop)
+        rx = receiver.SoftReceiver(emit, rig=rig, mode=c['mode'], dwell=c['dwell'], label=LABELS[key], key=key, on_picture=pic)
         self.hub.rigs[key] = rx
         stop = threading.Event(); self.stops[key] = stop
         dev = int(c['audio']) if str(c['audio']).isdigit() else (c['audio'] or None)

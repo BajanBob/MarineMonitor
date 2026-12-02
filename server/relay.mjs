@@ -118,6 +118,17 @@ export function handleAisStream(fleet, msg) {
 }
 
 // ---------------------------------------------------------------- direct-RF feed (from the station's receiver)
+/** COFDMTV pictures from the station helper: only small JPEG / PNG / WebP / AVIF files, with a callsign. */
+export function cleanPictures(list) {
+  if (!Array.isArray(list)) return [];
+  const sig = { jpg: '/9j/', png: 'iVBORw0KGgo', webp: 'UklGR', avif: 'AAAA' };
+  return list.slice(0, 4).filter((x) => x && typeof x.data === 'string' && x.data.length <= 7300 && /^[A-Za-z0-9+/=]+$/.test(x.data)
+    && Object.hasOwn(sig, x.ext) && x.data.startsWith(sig[x.ext]))
+    .map((x) => ({ call: String(x.call || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12), mode: Number.isInteger(x.mode) ? x.mode : null,
+      snr: Number.isFinite(x.snr) ? Math.round(x.snr * 10) / 10 : null, ext: x.ext, t: Number.isFinite(x.t) ? x.t : null,
+      band: x.band ? String(x.band).slice(0, 60) : null, data: x.data }));
+}
+
 export function ingestFeed(fleet, decoder, { lines = [], alerts = [] } = {}) {
   let n = 0;
   for (const raw of lines.slice(0, 2000)) {
@@ -238,6 +249,7 @@ export function startRelay({ port = +process.env.PORT || 8800, host = process.en
   const cache = new Map();
   const cached = async (k, ms, fn) => { const c = cache.get(k); if (c && now() - c.at < ms) return c.v; const v = await fn(); cache.set(k, { at: now(), v }); if (cache.size > 300) cache.delete(cache.keys().next().value); return v; };
   let lastFeed = 0, rfStatus = null;
+  const pictures = [];   // COFDMTV pictures received by the station's radios, newest first
   const files = {};
   const walk = (dir, base = '') => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const r = `${base}/${e.name}`; if (e.isDirectory()) walk(path.join(dir, e.name), r); else if (TYPES[path.extname(e.name)]) files[r] = { type: TYPES[path.extname(e.name)], body: fs.readFileSync(path.join(dir, e.name)) }; } };
   walk(WWW); files['/'] = files['/index.html'];
@@ -258,6 +270,7 @@ export function startRelay({ port = +process.env.PORT || 8800, host = process.en
         const b = (url.searchParams.get('bbox') || '').split(',').map(Number);
         return send(200, { ships: fleet.list(b.length === 4 && b.every(Number.isFinite) ? b : null), ais: { enabled: ais.enabled, connected: ais.connected, error: ais.error }, rfFeed: lastFeed || null, rfStatus: lastFeed && now() - lastFeed < 5 * 60e3 ? rfStatus : null, at: now() });
       }
+      if (req.method === 'GET' && p === '/api/pictures') return send(200, { pictures, at: now() });
       if (req.method === 'GET' && p === '/api/alerts') return send(200, { alerts: fleet.alerts(), at: now() });
       if (req.method === 'GET' && p === '/api/msi') {
         try { return send(200, { warnings: await cached('msi', 30 * 60e3, () => getNavWarnings(fetchImpl)) }); } catch (e) { return send(502, { error: e.message }); }
@@ -284,6 +297,8 @@ export function startRelay({ port = +process.env.PORT || 8800, host = process.en
         for await (const c of req) { size += c.length; if (size > 512 * 1024) return send(413, { error: 'too large' }); chunks.push(c); }
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
         const n = ingestFeed(fleet, decoder, body); lastFeed = now();
+        for (const pic of cleanPictures(body.pictures)) { if (!pictures.some((x) => x.data === pic.data)) pictures.unshift({ ...pic, at: now() }); }
+        if (pictures.length > 12) pictures.length = 12;
         if (body.bands && typeof body.bands === 'object') rfStatus = { bands: Object.fromEntries(Object.entries(body.bands).slice(0, 40).map(([k, v]) => [String(k).slice(0, 60), { live: !!v?.live, count: +v?.count || 0 }])), rx: cleanRig(body.rx), net: cleanNet(body.net), forwards: Array.isArray(body.forwards) ? body.forwards.slice(0, 8).map((f) => ({ name: String(f?.name || '').slice(0, 40), host: String(f?.host || '').slice(0, 80), port: +f?.port || null, sent: +f?.sent || 0, last: +f?.last || null, error: f?.error ? String(f.error).slice(0, 80) : null })) : [], rigs: body.rigs && typeof body.rigs === 'object' ? Object.fromEntries(Object.entries(body.rigs).slice(0, 4).filter(([k]) => /^[a-z0-9]{2,12}$/.test(k)).map(([k, v]) => [k, cleanRig(v)])) : null };
         return send(200, { ok: true, accepted: n });
       }

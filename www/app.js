@@ -184,6 +184,28 @@ function updateMap(list) {
   }
 }
 
+// ---------------------------------------------------------------- pictures (COFDMTV) heard by the station's radios
+let pictures = [];
+const PIC_MIME = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', avif: 'image/avif' };
+function addPictures(list) {
+  for (const p of list || []) if (p && PIC_MIME[p.ext] && typeof p.data === 'string' && !pictures.some((x) => x.data === p.data)) pictures.push(p);
+  pictures.sort((a, b) => (b.t || 0) - (a.t || 0)); pictures = pictures.slice(0, 12); renderPictures();
+}
+function renderPictures() {
+  const box = $('#pictures'); if (!box) return;
+  box.replaceChildren();
+  if (!pictures.length) { const q = document.createElement('p'); q.className = 'muted small'; q.textContent = 'No pictures received yet.'; box.append(q); return; }
+  for (const p of pictures) {
+    const f = document.createElement('figure'), img = document.createElement('img'), cap = document.createElement('figcaption');
+    img.src = `data:${PIC_MIME[p.ext]};base64,${p.data}`; img.alt = `Picture from ${p.call}`; img.loading = 'lazy';
+    cap.textContent = `${p.call || '?'} · mode ${p.mode ?? '?'}${p.snr != null ? ` · SNR ${p.snr} dB` : ''}${p.t ? ` · ${new Date(p.t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}`;
+    f.append(img, cap); box.append(f);
+  }
+}
+async function loadPictures() {
+  try { addPictures((await (await fetch(api('/api/pictures'), { cache: 'no-store' })).json()).pictures); } catch { /* keep */ }
+}
+
 // ---------------------------------------------------------------- GMDSS alerts
 const LEVEL = { distress: 'DISTRESS', urgency: 'URGENCY', safety: 'SÉCURITÉ', routine: 'Routine' };
 async function loadAlerts() {
@@ -460,6 +482,7 @@ function connectRx() {
       const d = parseDsc(m.line); if (d) { localAlerts.unshift({ ...d, to: m.to || null, area: m.area || null, at: Date.now(), id: `l${Date.now()}${Math.random()}`, src: 'rf' }); renderAlerts(); }
       if (a?.distress) { localAlerts.unshift({ kind: 'ais', level: 'distress', mmsi: String(a.mmsi), device: a.kind, text: a.safetyText || `${a.kind} active`, lat: a.lat, lon: a.lon, at: Date.now(), id: `l${a.mmsi}`, src: 'rf' }); renderAlerts(); }
     }
+    if (m.type === 'picture') { addPictures([m]); toast(`Picture received from ${m.call || '?'}`); return; }
     if (m.type === 'alert') {
       const p = m.kind === 'navtex' ? parseNavtex(m.text || '') : m.kind === 'epirb' ? parseBeaconHex(m.hex || '') : m.kind === 'egc' ? { kind: 'egc', level: 'safety', body: m.text } : null;
       if (p) { localAlerts.unshift({ ...p, at: Date.now(), id: `l${Date.now()}`, src: 'rf' }); renderAlerts(); }
@@ -594,6 +617,7 @@ radar.setRange(S.range); radar.setStation(station());
 applyFace(); stationLine(); fillForms(); renderRx(); connectRx();
 function loadAll() { loadShips(); loadAlerts(); loadWx(); loadMsi(); }
 loadAll();
+loadPictures(); setInterval(loadPictures, 60e3);
 setInterval(loadShips, 10e3); setInterval(loadAlerts, 15e3); setInterval(loadWx, 10 * 60e3); setInterval(loadMsi, 30 * 60e3);
 setInterval(() => { if (S.demo) refreshTargets(); renderAlerts(); }, 5e3);
 showTab(['radar', 'map', 'alerts', 'mmsi', 'wx', 'rx', 'settings'].includes(location.hash.slice(1)) ? location.hash.slice(1) : station() ? 'radar' : 'settings');
