@@ -184,6 +184,35 @@ function updateMap(list) {
   }
 }
 
+// ---------------------------------------------------------------- Windows app: run the station helper on this PC
+const LOCAL_RX = 'ws://127.0.0.1:8765';
+async function pcStation() {
+  const box = $('#pc-station'); if (!window.mmStation || !box) return;
+  box.hidden = false;
+  let st; try { st = await window.mmStation.status(); } catch { return; }
+  $('#pc-run').checked = !!st.wantRun;
+  $('#pc-status').textContent = !st.available ? 'The station helper is not included in this copy of the app.'
+    : st.running ? `Station running on this PC since ${new Date(st.started).toLocaleTimeString()}${st.relaySharing ? ' · sharing with the relay' : ''}${rxWs ? ' · app connected' : ' · connecting…'}`
+    : st.wantRun ? `Station starting${st.restarts ? ` (restart ${st.restarts})` : ''}…${st.error ? ` ${st.error}` : ''}` : 'Station not running on this PC.';
+  const log = $('#pc-log'); log.hidden = !st.log?.length; log.textContent = (st.log || []).join('\n');
+  if (st.running && S.rx !== LOCAL_RX && !S.rx) { S.rx = LOCAL_RX; save(); fillForms(); }
+  if (st.running && S.rx === LOCAL_RX && !rxWs && !pcStation.tried) { pcStation.tried = true; setTimeout(() => { pcStation.tried = false; if (!rxWs) connectRx(); }, 4000); }
+}
+if (window.mmStation) {
+  $('#pc-run').addEventListener('change', async (e) => {
+    if (e.target.checked) { await window.mmStation.start({ relay: S.relay }); if (!S.rx) { S.rx = LOCAL_RX; save(); fillForms(); } toast('Starting the station on this PC'); setTimeout(connectRx, 5000); }
+    else { await window.mmStation.stop(); toast('Station stopped on this PC'); }
+    pcStation();
+  });
+  $('#pc-key-save').addEventListener('click', async () => {
+    const k = $('#pc-key').value.trim();
+    if (k && k.length < 16) return toast('The feed key is at least 16 characters');
+    await window.mmStation.start({ relay: S.relay, feedKey: k }); $('#pc-key').value = ''; $('#pc-run').checked = true;
+    toast(k ? 'Feed key saved on this PC - station restarting' : 'Relay sharing off - station restarting'); setTimeout(connectRx, 6000);
+  });
+  pcStation(); setInterval(pcStation, 5000);
+}
+
 // ---------------------------------------------------------------- pictures (COFDMTV) heard by the station's radios
 let pictures = [];
 const PIC_MIME = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', avif: 'image/avif' };
@@ -360,7 +389,7 @@ const BAND_A = [['DSC Ch 70 (UM435)', '156.525 MHz · constant DSC watch'], ['Ch
 const BAND_B = [['AIS 1 (Ch 87B)', '161.975 MHz · FM'], ['AIS 2 (Ch 88B)', '162.025 MHz · FM'], ['DSC Ch 70 (IC-9100)', '156.525 MHz · FM (backup to the UM435)'],
   ...[2187.5, 4207.5, 6312, 8414.5, 12577, 16804.5].map((k) => [`HF DSC ${k} kHz`, `USB, dial ${(k - 1.7).toFixed(1)} kHz`])];
 const BAND_C = [['NAVTEX (international)', '518 kHz'], ['NAVTEX (national)', '490 kHz'], ['EPIRB / PLB (COSPAS-SARSAT)', '406.0–406.1 MHz'], ['Homing', '121.5 MHz'], ['Inmarsat-C EGC SafetyNET', '1537–1545 MHz (L-band)']];
-const RX_MODES = [['ais-scan', 'AIS scan', 'Alternate AIS 1 (87B) and AIS 2 (88B)'], ['ais-a', 'AIS 1', 'Ch 87B only'], ['ais-b', 'AIS 2', 'Ch 88B only'], ['dsc70', 'DSC 70', 'VHF DSC Ch 70 only'], ['ais-dsc', 'AIS + DSC', 'AIS 1 → AIS 2 → DSC 70 in turn'], ['hf-dsc', 'HF DSC', 'MF/HF DSC distress frequencies in turn']];
+const RX_MODES = [['ais-scan', 'AIS scan', 'Alternate AIS 1 (87B) and AIS 2 (88B)'], ['ais-a', 'AIS 1', 'Ch 87B only'], ['ais-b', 'AIS 2', 'Ch 88B only'], ['dsc70', 'DSC 70', 'VHF DSC Ch 70 only'], ['ais-dsc', 'AIS + DSC', 'AIS 1 → AIS 2 → DSC 70 in turn'], ['hf-dsc', 'HF DSC', 'MF/HF DSC distress frequencies in turn'], ['pic', 'Pictures', 'COFDMTV pictures: IC-9100 14.233 USB, TH-D74 145.500 FM']];
 let rxWs = null, rxStatus = null;
 const RIGS = [['ic9100', 'IC-9100'], ['thd74', 'TH-D74']];
 function rigChans(label) { return BAND_B.map(([n, f]) => (n.startsWith('DSC Ch 70') ? [`DSC Ch 70 (${label})`, '156.525 MHz · FM (backup to the UM435)'] : [n, f])); }

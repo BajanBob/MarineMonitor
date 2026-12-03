@@ -1,7 +1,7 @@
 {
   "name": "marine-monitor-apps",
   "productName": "Marine Monitor",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Coast-watch receiver: virtual radar, live map, GMDSS alerts and marine weather.",
   "private": true,
   "main": "electron/main.cjs",
@@ -30,6 +30,7 @@
     "productName": "Marine Monitor",
     "directories": { "output": "release" },
     "files": ["electron/**", "www/**", "package.json"],
+    "extraResources": [{ "from": "station", "to": "station", "filter": ["*.exe"] }],
     "win": { "icon": "assets/icon-only.png" },
     "portable": { "artifactName": "MarineMonitor-${version}-Portable.${ext}" },
     "nsis": { "artifactName": "MarineMonitor-${version}-Setup.${ext}", "oneClick": true, "perMachine": false }

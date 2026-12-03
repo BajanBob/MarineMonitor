@@ -131,6 +131,15 @@
           <div class="band"><h3>Band C · Kenwood TH-D74 · software receiver</h3><div id="rig-thd74"></div></div>
         </div>
       </div>
+      <div id="pc-station" class="card" hidden>
+        <h2>This PC is the station</h2>
+        <p class="muted small">The Windows app includes the station helper. Tick the box on the PC the radios are plugged into (UM435, IC-9100, TH-D74): it reads AIS, DSC and COFDMTV pictures from them, starts again with Windows Marine Monitor, and this app connects to it by itself. Then set up the radios under <em>Radio connections</em> below - for pictures, set a radio's mode to <em>Pictures (COFDMTV)</em>.</p>
+        <label class="row"><input type="checkbox" id="pc-run"> Run the station on this PC</label>
+        <label class="small">Relay feed key (optional - shares what this station hears with phones anywhere)<input id="pc-key" type="password" autocomplete="off" placeholder="FEED_KEY from Render"></label>
+        <div class="row"><button class="btn" type="button" id="pc-key-save">Save key and restart station</button></div>
+        <p id="pc-status" class="small"></p>
+        <pre id="pc-log" class="cmdline" hidden></pre>
+      </div>
       <form id="radios-form" class="card grid" autocomplete="off">
         <h2>Radio connections (CAT control, ports, audio)</h2>
         <p id="radios-msg" class="muted small">Edit the radios here. "Apply to station" sends the settings to the station PC or Pi, which reconnects the radios and saves them. Without a connection to the station, use "Show command line" and run that on the station.</p>

@@ -112,6 +112,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Build the station helper (MarineMonitorStation.exe - AIS, DSC, COFDMTV pictures from the radios)
+        working-directory: .
+        run: |
+          python -m pip install -r helper/requirements.txt pyinstaller
+          python -m PyInstaller --noconfirm --onefile --name MarineMonitorStation --paths helper \
+            --hidden-import station --hidden-import receiver --hidden-import mmdsp --hidden-import cofdmtv \
+            --hidden-import icom_civ --hidden-import kenwood_cat --hidden-import netcheck \
+            --collect-all sounddevice --collect-submodules websockets helper/marine_helper.py
+          mkdir -p apps/station && cp dist/MarineMonitorStation.exe apps/station/
+          ./apps/station/MarineMonitorStation.exe --help > /dev/null && echo "station helper runs"
       - run: npm install --no-audit --no-fund
       - name: Package for Windows
         run: |
@@ -166,6 +178,7 @@ jobs:
             | **MarineMonitor-${{ steps.v.outputs.version }}-Portable.exe** | Windows: runs without installing |
             | **MarineMonitor-GooglePlay.aab** | Google Play Console only |
             | **MarineMonitor-${{ steps.v.outputs.version }}-Android.zip / -Windows.zip / -iPhone.zip** | The same apps zipped, for sending by WhatsApp or email |
+            | **Windows app** | Includes the station helper: tick *Run the station on this PC* (Receiver tab) on the PC the radios are plugged into - AIS, DSC and COFDMTV pictures, no Python needed |
             | **MarineMonitor-${{ steps.v.outputs.version }}-Pi.zip** | Raspberry Pi station: the helper for the UM435, IC-9100 and TH-D74 with a one-step installer (`sudo ./install.sh`) |
             | **MarineMonitor-${{ steps.v.outputs.version }}-source.zip** | Everything: the app, the relay and the station helper (UM435 + IC-9100 software receiver) |
             | **MarineMonitor-iPhone-unsigned.ipa** | iPhone: must be signed with an Apple Developer account before installing |
