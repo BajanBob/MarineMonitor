@@ -125,7 +125,7 @@
         <h2>Dual-band receiver</h2>
         <p id="rx-status" class="muted"></p>
         <div class="bands">
-          <div class="band"><h3>Band A · Uniden UM435 · DSC watch</h3><ul id="band-a" class="chans"></ul>
+          <div class="band"><h3 id="band-a-title">Band A · Uniden UM435 · DSC watch</h3><ul id="band-a" class="chans"></ul>
             <p class="muted small">The UM435 keeps a constant DSC watch on Ch 70 while you listen on any channel, and sends every call it receives to Marine Monitor (NMEA OUT, 4800 baud).</p></div>
           <div class="band"><h3>Band B · Icom IC-9100 · software receiver</h3><div id="rig-ic9100"></div></div>
           <div class="band"><h3>Band C · Kenwood TH-D74 · software receiver</h3><div id="rig-thd74"></div></div>
@@ -139,6 +139,17 @@
         <div class="row"><button class="btn" type="button" id="pc-key-save">Save key and restart station</button></div>
         <p id="pc-status" class="small"></p>
         <pre id="pc-log" class="cmdline" hidden></pre>
+      </div>
+      <div id="usb-card" class="card">
+        <h2>Direct USB capture (this computer)</h2>
+        <p class="muted small">Plug the DSC radio's NMEA OUT into this computer through a USB RS-422 adapter and Marine Monitor reads it here, without the station helper. DSC calls appear on the GMDSS tab as RF. Listen only: nothing is sent to the radio.</p>
+        <p class="small"><strong>Wiring:</strong> <span id="usb-wiring"></span></p>
+        <div class="row">
+          <label class="small">Baud rate <select id="usb-baud"><option>4800</option><option>9600</option><option>38400</option></select></label>
+          <button class="btn primary" type="button" id="usb-connect">Connect USB adapter</button>
+          <button class="btn" type="button" id="usb-stop">Disconnect</button>
+        </div>
+        <p id="usb-status" class="small" aria-live="polite"></p>
       </div>
       <form id="radios-form" class="card grid" autocomplete="off">
         <h2>Radio connections (CAT control, ports, audio)</h2>
@@ -169,7 +180,7 @@
       <div class="card info">
         <h2>Connecting the radios</h2>
         <ol class="small">
-          <li><strong>UM435 (Band A):</strong> NMEA OUT wires → USB-to-NMEA/RS-422 adapter → station PC. Program the station's MMSI in the UM435.</li>
+          <li><strong>DSC radio (Band A: UM435, UM415, UM380 or any radio with NMEA 0183 out):</strong> NMEA OUT wires → USB-to-NMEA/RS-422 adapter → station PC. UM415: White = OUT +, Brown = OUT −, Black and bare = ground. Choose the radio under <em>Radio connections</em>. Program the station's MMSI in the radio.</li>
           <li><strong>IC-9100 (Band B):</strong> one USB cable carries CI-V control and receive audio. Menu: CI-V USB Echo Back OFF, CI-V baud 19200, USB audio output level about 50%. Marine Monitor tunes the main receiver and decodes AIS and DSC from the audio in software.</li>
           <li><strong>TH-D74 (Band C):</strong> micro-USB cable to the station PC. Menu 980 USB Function = <em>COM+AF/IF Output</em>, Menu 102 Detect Out = <em>Detect</em> (flat FM detector audio, best for AIS; use <em>Off (AF)</em> for HF DSC), Menu 918 USB audio level about 5, squelch open. Marine Monitor tunes Band B over the USB COM port.</li>
           <li>Run <code>python helper/marine_helper.py --serial COM3 --baud 4800 --rig ic9100 --civ-port COM4 --mode ais-a --d74-port COM5 --d74-audio "TH-D74" --d74-mode ais-b</code> and put its address in Settings → Station receiver. Add <code>--relay</code> and <code>--feed-key</code> so phones anywhere see the station.</li>

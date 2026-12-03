@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marine DSC Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm bridge instrument, clinical, red only for distress
+   IDEA: a nautical chart beside a radio's DSC log screen
+   PICTURE: live range-and-bearing plot of DSC callers around own ship
+   COLOUR and TYPE: chart sea, land buff, contour brown, distress red; Overpass + Overpass Mono
+   LAYOUT: control strip, plot + position panel, call log, raw NMEA stream */
+:root{color-scheme:light dark;
+--bg:light-dark(#fbfbf2,#0d1c24);--sea:light-dark(#bfe3ee,#12303c);--ink:light-dark(#13242e,#e4eef1);
+--mute:light-dark(#4f6470,#8fa8b2);--line:light-dark(#d7d9c8,#24414d);--brown:light-dark(#a8551b,#d98a4e);
+--red:light-dark(#c8102e,#ff5368);--mag:light-dark(#d6127e,#ff5fb0);--card:light-dark(#ffffff,#102630);--ok:light-dark(#1d7a46,#5fd394)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(18px,3vw,36px) max(4vw,16px)}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 4px;font-weight:800;text-wrap:balance}
+h2{font-size:20px;margin:0 0 10px;font-weight:800}
+.sub{color:var(--mute);margin:0;max-width:70ch}
+.mono{font-family:"Overpass Mono",ui-monospace,monospace}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-top:16px}
+label{font-size:13px;color:var(--mute);display:grid;gap:3px}
+select,input{font:16px Overpass,sans-serif;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+button{font:600 15px Overpass,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--ink);background:var(--card);color:var(--ink);cursor:pointer}
+button.pri{background:var(--ink);color:var(--bg)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--mag);outline-offset:2px}
+.status{font-size:14px;color:var(--mute);margin-top:10px}
+.status b{color:var(--ink)}
+.alarm{display:none;background:var(--red);color:#fff;padding:14px max(4vw,16px);font-weight:800;font-size:18px;align-items:center;gap:14px;flex-wrap:wrap}
+.alarm.on{display:flex}.alarm button{border-color:#fff;background:transparent;color:#fff}
+@media (prefers-reduced-motion:no-preference){.alarm.on{animation:pulse 1s steps(2) infinite}}
+@keyframes pulse{50%{background:#7a0018}}
+.grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px}
+@media(max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}}
+.plot{background:var(--sea);border-radius:14px;position:relative;min-height:380px}
+.plot svg{position:absolute;inset:0;width:100%;height:100%}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.big{font-size:clamp(24px,3.4vw,34px);font-weight:800;line-height:1.1;white-space:nowrap}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;margin-top:14px}
+.kv div span{display:block;font-size:13px;color:var(--mute)}
+.kv div b{font-size:18px;white-space:nowrap}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-size:13px;color:var(--mute);font-weight:600;border-bottom:2px solid var(--ink);padding:6px 8px}
+td{border-bottom:1px solid var(--line);padding:8px;vertical-align:top}
+tr.dis td{color:var(--red);font-weight:600}tr.urg td:first-child{border-left:4px solid var(--brown)}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:1px 7px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
+.empty{color:var(--mute);padding:18px 8px}
+#raw{background:var(--card);border:1px solid var(--line);border-radius:10px;height:260px;overflow:auto;padding:10px;font-size:13px;line-height:1.45;white-space:pre}
+#raw .bad{color:var(--red)}#raw .dsc{color:var(--mag);font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.note{font-size:13px;color:var(--mute)}
+details{margin-top:14px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+textarea{width:100%;min-height:120px;font:13px "Overpass Mono",monospace;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div class="alarm" id="alarm" role="alert"><span id="alarmTxt">DISTRESS</span><button id="ackAlarm">Silence alarm</button></div>
+
+<header class="band" style="padding-bottom:0">
+  <h1>Marine DSC Monitor</h1>
+  <p class="sub">Captures NMEA 0183 from a marine VHF's accessory cable: DSC calls ($CDDSC / $CDDSE), GPS position and AIS lines. Works with any make of radio, in any country.</p>
+  <div class="bar">
+    <label>Baud rate<select id="baud"><option>4800</option><option>9600</option><option>38400</option></select></label>
+    <button class="pri" id="connect">Connect serial port</button>
+    <button id="demo">Run demo</button>
+    <label>Open a saved log<input type="file" id="file" accept=".txt,.nmea,.log,.csv"></label>
+    <label>Forward to WebSocket (optional)<input id="ws" placeholder="ws://localhost:8765" size="22"></label>
+  </div>
+  <p class="status" id="status">Not connected.</p>
+</header>
+
+<section class="band grid">
+  <div class="plot" id="plotBox" aria-label="Range and bearing of DSC callers"><svg id="plot"></svg></div>
+  <div class="panel">
+    <h2>Own position</h2>
+    <div class="big mono" id="pos">— no fix —</div>
+    <div class="kv">
+      <div><span>Speed over ground</span><b id="sog">—</b></div>
+      <div><span>Course over ground</span><b id="cog">—</b></div>
+      <div><span>UTC</span><b id="utc">—</b></div>
+      <div><span>Satellites / HDOP</span><b id="sat">—</b></div>
+      <div><span>Sentences</span><b id="cnt">0</b></div>
+      <div><span>Checksum errors</span><b id="err">0</b></div>
+      <div><span>DSC calls</span><b id="ndsc">0</b></div>
+      <div><span>AIS lines</span><b id="nais">0</b></div>
+    </div>
+    <label style="margin-top:14px">Plot range<select id="range"><option value="5">5 NM</option><option value="20" selected>20 NM</option><option value="50">50 NM</option><option value="200">200 NM</option></select></label>
+  </div>
+</section>
+
+<section class="band" style="padding-top:0">
+  <div class="row"><h2 style="margin:0">DSC call log</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="cpCsv">Copy CSV</button><button id="dlCsv">Download CSV</button><button id="clear">Clear</button></div></div>
+  <div class="scroll"><table class="stack"><thead><tr><th>Received</th><th>Type</th><th>Category</th><th>From / in distress</th><th>Flag (MID)</th><th>Nature / request</th><th>Position</th><th>Range / brg</th></tr></thead><tbody id="calls"><tr><td colspan="8" class="empty">No DSC calls yet. Connect the radio or run the demo.</td></tr></tbody></table></div>
+</section>
+
+<section class="band" style="padding-top:0">
+  <div class="row"><h2 style="margin:0">Raw NMEA stream</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="pause">Pause view</button><button id="cpRaw">Copy log</button><button id="dlRaw">Download log</button></div></div>
+  <div id="raw" class="mono" aria-live="off"></div>
+  <details><summary>Paste NMEA lines to decode</summary><textarea id="paste" placeholder="$CDDSC,12,3380400790,12,06,00,1423108312,2019,,,S,E*6A"></textarea><button id="decode" style="margin-top:8px">Decode pasted lines</button></details>
+  <p class="note">Live serial capture needs Chrome or Edge on a desktop, with this page opened from the downloaded file. Inside the Claude viewer, use the demo, a saved log or pasted lines. Listen-only: this app never transmits to the radio.</p>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const S={own:null,calls:[],raw:[],n:0,err:0,ais:0,paused:false,ws:null,actx:null,beep:null};
+let bc=null;try{bc=new BroadcastChannel('marine-nmea')}catch(e){}
+
+const FMT={'02':'Area','12':'Distress','14':'Group','16':'All ships','20':'Individual','23':'Individual (auto)'};
+const CAT={'00':'Routine','08':'Safety','10':'Urgency','12':'Distress'};
+const NATURE={'00':'Fire / explosion','01':'Flooding','02':'Collision','03':'Grounding','04':'Listing / capsizing','05':'Sinking','06':'Disabled and adrift','07':'Undesignated','08':'Abandoning ship','09':'Piracy / armed attack','10':'Man overboard','12':'EPIRB emission'};
+const TC={'00':'Voice call (simplex)','01':'Voice call (duplex)','03':'Polling','04':'Unable to comply','05':'End of call','06':'Data','09':'SSB voice','13':'Ship position','18':'Test call','21':'Position request','26':'No information'};
+const MID={201:'Albania',203:'Austria',205:'Belgium',209:'Cyprus',210:'Cyprus',211:'Germany',212:'Cyprus',218:'Germany',219:'Denmark',220:'Denmark',224:'Spain',225:'Spain',226:'France',227:'France',228:'France',229:'Malta',230:'Finland',232:'United Kingdom',233:'United Kingdom',234:'United Kingdom',235:'United Kingdom',237:'Greece',239:'Greece',240:'Greece',241:'Greece',244:'Netherlands',245:'Netherlands',246:'Netherlands',247:'Italy',248:'Malta',249:'Malta',250:'Ireland',255:'Portugal (Madeira)',256:'Malta',257:'Norway',258:'Norway',259:'Norway',261:'Poland',263:'Portugal',265:'Sweden',266:'Sweden',271:'Türkiye',273:'Russia',276:'Estonia',305:'Antigua and Barbuda',308:'Bahamas',309:'Bahamas',311:'Bahamas',314:'Barbados',316:'Canada',319:'Cayman Islands',325:'Dominica',330:'Grenada',338:'United States',339:'Jamaica',341:'Saint Kitts and Nevis',343:'Saint Lucia',345:'Mexico',351:'Panama',352:'Panama',353:'Panama',354:'Panama',355:'Panama',356:'Panama',357:'Panama',362:'Trinidad and Tobago',366:'United States',367:'United States',368:'United States',369:'United States',370:'Panama',371:'Panama',372:'Panama',373:'Panama',375:'St Vincent and the Grenadines',376:'St Vincent and the Grenadines',377:'St Vincent and the Grenadines',412:'China',413:'China',414:'China',416:'Taiwan',419:'India',431:'Japan',432:'Japan',440:'Korea',441:'Korea',477:'Hong Kong',503:'Australia',512:'New Zealand',525:'Indonesia',533:'Malaysia',538:'Marshall Islands',548:'Philippines',563:'Singapore',564:'Singapore',565:'Singapore',566:'Singapore',567:'Thailand',574:'Viet Nam',601:'South Africa',619:"Côte d'Ivoire",622:'Egypt',627:'Ghana',636:'Liberia',637:'Liberia',657:'Nigeria',663:'Senegal',701:'Argentina',710:'Brazil',725:'Chile',730:'Colombia',735:'Ecuador',750:'Guyana',760:'Peru',765:'Suriname',770:'Uruguay',775:'Venezuela'};
+
+function mmsiInfo(m){if(!m||!/^\d{9}$/.test(m))return{kind:'—',flag:'—'};
+  const mid=n=>MID[+n]?`${MID[+n]} (${n})`:`MID ${n}`;
+  if(m.startsWith('970'))return{kind:'AIS-SART',flag:'—'};if(m.startsWith('972'))return{kind:'MOB device',flag:'—'};if(m.startsWith('974'))return{kind:'EPIRB-AIS',flag:'—'};
+  if(m.startsWith('111'))return{kind:'SAR aircraft',flag:mid(m.slice(3,6))};if(m.startsWith('00'))return{kind:'Coast station',flag:mid(m.slice(2,5))};
+  if(m.startsWith('0'))return{kind:'Group',flag:mid(m.slice(1,4))};if(m.startsWith('98'))return{kind:'Craft of parent ship',flag:mid(m.slice(2,5))};
+  if(m.startsWith('99'))return{kind:'Aid to navigation',flag:mid(m.slice(2,5))};return{kind:'Ship',flag:mid(m.slice(0,3))}}
+
+function cks(body){let c=0;for(const ch of body)c^=ch.charCodeAt(0);return c.toString(16).toUpperCase().padStart(2,'0')}
+function ll(v,h){if(!v)return null;const d=v.indexOf('.')>=0?v.indexOf('.')-2:v.length-2;const x=+v.slice(0,d)+ +v.slice(d)/60;return(h==='S'||h==='W')?-x:x}
+function fmtLL(lat,lon){const f=(v,p,n,w)=>{const a=Math.abs(v),d=Math.floor(a),m=(a-d)*60;return `${String(d).padStart(w,'0')}°${m.toFixed(3).padStart(6,'0')}′${v<0?n:p}`};return `${f(lat,'N','S',2)} ${f(lon,'E','W',3)}`}
+function rb(a,b){const R=3440.065,t=x=>x*Math.PI/180,dl=t(b.lat-a.lat),dn=t(b.lon-a.lon);
+  const h=Math.sin(dl/2)**2+Math.cos(t(a.lat))*Math.cos(t(b.lat))*Math.sin(dn/2)**2;
+  const y=Math.sin(dn)*Math.cos(t(b.lat)),x=Math.cos(t(a.lat))*Math.sin(t(b.lat))-Math.sin(t(a.lat))*Math.cos(t(b.lat))*Math.cos(dn);
+  return{nm:2*R*Math.asin(Math.sqrt(h)),brg:(Math.atan2(y,x)*180/Math.PI+360)%360}}
+function dscPos(p){if(!/^\d{10}$/.test(p)||p==='9999999999')return null;const q=+p[0];
+  let lat=+p.slice(1,3)+ +p.slice(3,5)/60,lon=+p.slice(5,8)+ +p.slice(8,10)/60;
+  if(q===2||q===3)lat=-lat;if(q===1||q===3)lon=-lon;return{lat,lon}}
+
+function handle(line){line=line.trim();if(!line)return;const m=line.match(/^([$!])([^*]*)(?:\*([0-9A-Fa-f]{2}))?/);if(!m)return;
+  S.n++;let ok=true;if(m[3]&&cks(m[2])!==m[3].toUpperCase()){ok=false;S.err++}
+  const f=m[2].split(','),id=f[0],typ=id.slice(-3),isDsc=typ==='DSC'||typ==='DSE';
+  pushRaw(line,ok,isDsc);if(!ok){stats();return}
+  try{
+  if(m[1]==='!'&&/VD[MO]$/.test(id)){S.ais++;emit({type:'ais',line})}
+  else if(typ==='RMC'&&f[2]==='A'){setOwn(ll(f[3],f[4]),ll(f[5],f[6]),f[7],f[8],f[1])}
+  else if(typ==='GGA'&&+f[6]>0){setOwn(ll(f[2],f[3]),ll(f[4],f[5]),null,null,f[1]);$('sat').textContent=`${+f[7]} / ${f[8]||'—'}`}
+  else if(typ==='GLL'&&f[6]==='A'){setOwn(ll(f[1],f[2]),ll(f[3],f[4]),null,null,f[5])}
+  else if(typ==='VTG'){if(f[5])$('sog').textContent=(+f[5]).toFixed(1)+' kn';if(f[1])$('cog').textContent=(+f[1]).toFixed(0)+'° T'}
+  else if(typ==='DSC')dsc(f,line)
+  else if(typ==='DSE')dse(f)
+  }catch(e){}
+  stats()}
+
+function setOwn(lat,lon,sog,cog,t){if(lat==null||lon==null)return;S.own={lat,lon};$('pos').textContent=fmtLL(lat,lon);
+  if(sog)$('sog').textContent=(+sog).toFixed(1)+' kn';if(cog)$('cog').textContent=(+cog).toFixed(0)+'° T';
+  if(t&&t.length>=6)$('utc').textContent=`${t.slice(0,2)}:${t.slice(2,4)}:${t.slice(4,6)}`;emit({type:'own',lat,lon});draw()}
+
+function dsc(f,line){const fmt=f[1],addr=(f[2]||'').slice(0,9),cat=f[3],c={t:new Date(),fmt,cat,line,ack:f[10]};
+  const relay=f[8]&&/^\d{10}$/.test(f[8]);
+  c.mmsi=relay?f[8].slice(0,9):addr;c.relay=relay;
+  c.distress=fmt==='12'||cat==='12';
+  if(fmt==='12'){c.nature=NATURE[f[4]]||`Code ${f[4]}`;c.pos=dscPos(f[6])}
+  else if(relay){c.nature='Relay: '+(NATURE[f[9]]||'distress');c.pos=dscPos(f[6])}
+  else{c.nature=TC[f[4]]||`Code ${f[4]}`;c.pos=dscPos(f[6]);if(!c.pos&&f[6]&&/^\d+$/.test(f[6]))c.chan=f[6]}
+  c.utc=f[7]&&f[7]!=='8888'?`${f[7].slice(0,2)}:${f[7].slice(2,4)} UTC`:'';
+  S.calls.unshift(c);if(S.calls.length>500)S.calls.pop();
+  if(c.distress)raise(c);emit({type:'dsc',...c,t:c.t.toISOString()});renderCalls();draw()}
+
+function dse(f){const m=(f[4]||'').slice(0,9),code=f[5],d=f[6]||'';const c=S.calls.find(x=>x.mmsi===m||x.line.includes(f[4]));
+  if(c&&c.pos&&code==='00'&&/^\d{8}$/.test(d)){const a=+('0.'+d.slice(0,4))/60,b=+('0.'+d.slice(4))/60;
+    c.pos={lat:c.pos.lat+(c.pos.lat<0?-a:a),lon:c.pos.lon+(c.pos.lon<0?-b:b)};c.enh=true;renderCalls();draw()}}
+
+function raise(c){$('alarmTxt').textContent=`${c.relay?'DISTRESS RELAY':'DISTRESS'} — MMSI ${c.mmsi} — ${c.nature}${c.pos?' — '+fmtLL(c.pos.lat,c.pos.lon):''}`;$('alarm').classList.add('on');
+  try{if(S.actx&&!S.beep){const o=S.actx.createOscillator(),g=S.actx.createGain();o.frequency.value=2100;g.gain.value=.08;o.connect(g).connect(S.actx.destination);o.start();
+    let on=true;S.beep={o,i:setInterval(()=>{on=!on;o.frequency.value=on?2100:1300},250)}}}catch(e){}}
+$('ackAlarm').onclick=()=>{$('alarm').classList.remove('on');if(S.beep){clearInterval(S.beep.i);S.beep.o.stop();S.beep=null}};
+
+function renderCalls(){const tb=$('calls');$('ndsc').textContent=S.calls.length;
+  if(!S.calls.length){tb.innerHTML='<tr><td colspan="8" class="empty">No DSC calls yet. Connect the radio or run the demo.</td></tr>';return}
+  tb.innerHTML=S.calls.map(c=>{const i=mmsiInfo(c.mmsi),r=c.pos&&S.own?rb(S.own,c.pos):null;
+    return `<tr class="${c.distress?'dis':c.cat==='10'?'urg':''}"><td class="mono">${esc(c.t.toLocaleTimeString())}${c.utc?'<br><span class="note">'+esc(c.utc)+'</span>':''}</td>
+    <td>${esc(FMT[c.fmt]||'Format '+c.fmt)}${c.relay?' relay':''}</td><td><span class="tag">${esc(CAT[c.cat]||c.cat)}</span></td>
+    <td class="mono">${esc(c.mmsi)}<br><span class="note">${esc(i.kind)}</span></td><td>${esc(i.flag)}</td>
+    <td>${esc(c.nature)}${c.chan?'<br><span class="note">Ch/freq '+esc(c.chan)+'</span>':''}</td>
+    <td class="mono">${c.pos?esc(fmtLL(c.pos.lat,c.pos.lon))+(c.enh?' ✓':''):'—'}</td>
+    <td class="mono">${r?esc(r.nm.toFixed(1)+' NM / '+r.brg.toFixed(0)+'°'):'—'}</td></tr>`}).join('')}
+
+function draw(){const s=$('plot'),W=s.clientWidth,H=s.clientHeight;if(!W)return;const cx=W/2,cy=H/2,R=Math.min(W,H)/2-28,rng=+$('range').value;
+  const sea=getComputedStyle(document.body);const ink=sea.getPropertyValue('--ink'),br=sea.getPropertyValue('--brown'),red=sea.getPropertyValue('--red'),mag=sea.getPropertyValue('--mag');
+  let g='';for(const k of[1,2,3,4])g+=`<circle cx="${cx}" cy="${cy}" r="${R*k/4}" fill="none" stroke="${br}" stroke-opacity=".55" stroke-dasharray="${k===4?'':'3 5'}"/>`;
+  g+=`<line x1="${cx}" y1="${cy-R}" x2="${cx}" y2="${cy+R}" stroke="${br}" stroke-opacity=".35"/><line x1="${cx-R}" y1="${cy}" x2="${cx+R}" y2="${cy}" stroke="${br}" stroke-opacity=".35"/>`;
+  g+=`<text x="${cx}" y="${cy-R-8}" text-anchor="middle" font-size="13" font-weight="700" fill="${ink}">N</text>`;
+  if(W>420)for(const k of[2,4])g+=`<text x="${cx+4}" y="${cy-R*k/4+14}" font-size="12" fill="${br}">${rng*k/4} NM</text>`;
+  g+=`<path d="M${cx},${cy-11} L${cx+7},${cy+8} L${cx},${cy+4} L${cx-7},${cy+8}Z" fill="${ink}"/>`;
+  if(!S.own)g+=`<text x="${cx}" y="${cy+30}" text-anchor="middle" font-size="13" fill="${ink}">Waiting for GPS fix</text>`;
+  else{const seen=new Set();for(const c of S.calls){if(!c.pos||seen.has(c.mmsi))continue;seen.add(c.mmsi);const r=rb(S.own,c.pos);if(r.nm>rng)continue;
+    const a=r.brg*Math.PI/180,x=cx+Math.sin(a)*R*r.nm/rng,y=cy-Math.cos(a)*R*r.nm/rng,col=c.distress?red:mag;
+    g+=`<circle cx="${x}" cy="${y}" r="${c.distress?9:6}" fill="${col}" stroke="#fff" stroke-width="2"/>`;
+    const lx=x>W-120?x-12:x+12,an=x>W-120?'end':'start';g+=`<text x="${lx}" y="${y+4}" text-anchor="${an}" font-size="12" font-weight="700" fill="${ink}" paint-order="stroke" stroke="${getComputedStyle(document.body).getPropertyValue('--sea')}" stroke-width="3">${esc(c.mmsi)}</text>`}}
+  s.innerHTML=g}
+const ro=new ResizeObserver(draw);ro.observe($('plotBox'));$('range').onchange=draw;
+
+function pushRaw(line,ok,isDsc){S.raw.push(`${new Date().toISOString()}\t${line}`);if(S.raw.length>20000)S.raw.shift();
+  if(S.paused)return;const r=$('raw'),d=document.createElement('div');d.textContent=line+(ok?'':'   ← checksum error');if(!ok)d.className='bad';else if(isDsc)d.className='dsc';
+  r.appendChild(d);while(r.childNodes.length>400)r.firstChild.remove();r.scrollTop=r.scrollHeight}
+function stats(){$('cnt').textContent=S.n;$('err').textContent=S.err;$('nais').textContent=S.ais}
+function emit(o){try{bc&&bc.postMessage(o)}catch(e){}try{if(S.ws&&S.ws.readyState===1)S.ws.send(JSON.stringify(o))}catch(e){}}
+function status(h){$('status').innerHTML=h}
+function audio(){try{S.actx=S.actx||new AudioContext();S.actx.resume()}catch(e){}}
+function openWs(){const u=$('ws').value.trim();if(!u||S.ws)return;try{S.ws=new WebSocket(u);S.ws.onerror=()=>{S.ws=null}}catch(e){S.ws=null}}
+
+$('connect').onclick=async()=>{audio();openWs();
+  if(!('serial' in navigator)){status('<b>Serial not available here.</b> Open the downloaded file in Chrome or Edge on a desktop for live capture.');return}
+  try{const port=await navigator.serial.requestPort();await port.open({baudRate:+$('baud').value});status(`<b>Connected</b> at ${esc($('baud').value)} baud. Listening…`);
+    const rd=port.readable.pipeThrough(new TextDecoderStream()).getReader();let buf='';
+    for(;;){const{value,done}=await rd.read();if(done)break;buf+=value;const parts=buf.split(/\r?\n/);buf=parts.pop();parts.forEach(handle)}
+    status('Port closed.')}catch(e){status('<b>Could not open the port:</b> '+esc(e.message))}};
+
+function wrap(b){return `${b}*${cks(b.slice(1))}`}
+$('demo').onclick=()=>{audio();openWs();status('<b>Demo running</b> — simulated GPS and DSC traffic.');let t=0,lat=13.0835,lon=-59.62;
+  const hm=()=>{const d=new Date();return[d.getUTCHours(),d.getUTCMinutes(),d.getUTCSeconds()].map(x=>String(x).padStart(2,'0')).join('')};
+  const dm=(v,w)=>{const a=Math.abs(v),d=Math.floor(a);return String(d).padStart(w,'0')+((a-d)*60).toFixed(4).padStart(7,'0')};
+  const q=(la,lo)=>{const a=Math.abs(la),b=Math.abs(lo);return`${la<0?(lo<0?3:2):(lo<0?1:0)}${String(Math.floor(a)).padStart(2,'0')}${String(Math.floor((a%1)*60)).padStart(2,'0')}${String(Math.floor(b)).padStart(3,'0')}${String(Math.floor((b%1)*60)).padStart(2,'0')}`};
+  const script={3:'$CDDSC,20,3141234560,00,00,26,0072,,,,B,E',7:`$CDDSC,16,0000000000,08,00,26,${q(13.25,-59.55)},,,,S,E`,
+    11:`$CDDSC,12,3389876540,12,05,00,${q(13.18,-59.48)},1423,,,S,E`,12:'$CDDSE,1,1,A,3389876540,00,45125300',
+    18:`$CDDSC,16,0003140000,12,12,00,${q(12.95,-59.70)},1430,2470012340,10,S,E`,22:'!AIVDM,1,1,,A,15MgK45P3@G?fl0E`JbR0OwT0@MS,0'};
+  clearInterval(S.demo);S.demo=setInterval(()=>{t++;lat+=0.0004;lon+=0.0002;const h=hm();
+    handle(wrap(`$GPRMC,${h},A,${dm(lat,2)},N,${dm(-lon,3)},W,6.2,028.0,${new Date().toISOString().slice(8,10)}${new Date().toISOString().slice(5,7)}${new Date().toISOString().slice(2,4)},,`));
+    handle(wrap(`$GPGGA,${h},${dm(lat,2)},N,${dm(-lon,3)},W,1,09,0.9,4.0,M,,,,`));
+    if(script[t])handle(wrap(script[t]));if(t>26){clearInterval(S.demo);status('Demo finished. Connect your radio for live data.')}},1000)};
+
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;const txt=await f.text();txt.split(/\r?\n/).forEach(l=>handle(l.includes('\t')?l.split('\t').pop():l));status(`<b>Loaded</b> ${esc(f.name)}.`)};
+$('decode').onclick=()=>$('paste').value.split(/\r?\n/).forEach(handle);
+$('pause').onclick=()=>{S.paused=!S.paused;$('pause').textContent=S.paused?'Resume view':'Pause view'};
+$('clear').onclick=()=>{S.calls=[];renderCalls();draw()};
+const csv=()=>['received_utc,format,category,mmsi,station,flag,nature,lat,lon,raw',...S.calls.map(c=>{const i=mmsiInfo(c.mmsi);return[c.t.toISOString(),FMT[c.fmt]||c.fmt,CAT[c.cat]||c.cat,c.mmsi,i.kind,i.flag,c.nature,c.pos?c.pos.lat.toFixed(5):'',c.pos?c.pos.lon.toFixed(5):'',c.line].map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')})].join('\n');
+async function copy(txt,btn){try{await navigator.clipboard.writeText(txt);const o=btn.textContent;btn.textContent='Copied';setTimeout(()=>btn.textContent=o,1200)}catch(e){status('Copy was blocked by the browser.')}}
+function dl(txt,name){try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain'}));a.download=name;a.click()}catch(e){status('Download blocked here — use Copy instead.')}}
+const stamp=()=>new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+$('cpCsv').onclick=e=>copy(csv(),e.target);$('dlCsv').onclick=()=>dl(csv(),`dsc-calls-${stamp()}.csv`);
+$('cpRaw').onclick=e=>copy(S.raw.join('\n'),e.target);$('dlRaw').onclick=()=>dl(S.raw.join('\n'),`nmea-log-${stamp()}.txt`);
+}
+</script>
+</body>
+</html>

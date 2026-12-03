@@ -397,7 +397,9 @@ function renderRx() {
   const heard = (k) => rxStatus?.bands?.[k];
   const rigs = rxStatus?.rigs || (rxStatus?.rx ? { [rxStatus.rx.rig || 'ic9100']: rxStatus.rx } : {});
   const li = (cur) => ([n, f]) => { const h = heard(n), on = cur?.channel === n; return el('li', { class: on ? 'tuned' : '' }, el('div', {}, el('div', { text: `${on ? '▶ ' : ''}${n}` }), el('div', { class: 'f', text: f })), el('span', { class: `st ${h?.live ? 'live' : ''}`, text: h?.live ? `live${h.count ? ` · ${h.count}` : ''}` : rxWs || rfFeedAt ? 'idle' : 'no receiver' })); };
-  $('#band-a').replaceChildren(...BAND_A.map(li(null))); $('#band-c').replaceChildren(...BAND_C.map(li(null)));
+  const dm = dscModel();
+  $('#band-a').replaceChildren(...BAND_A.map(li(null)).map((x) => { x.querySelectorAll('div').forEach((d) => { if (!d.children.length) d.textContent = d.textContent.replace('UM435', dm.short); }); return x; }));
+  $('#band-a-title').textContent = `Band A · ${dm.name} · DSC watch`; $('#band-c').replaceChildren(...BAND_C.map(li(null)));
   for (const [key, label] of RIGS) {
     const cur = rigs[key], box = $(`#rig-${key}`);
     const dwell = el('input', { type: 'number', min: '2', max: '300', step: '1', value: String(cur?.dwell || S.radios[key].dwell || 20), title: 'Seconds on each channel while scanning', onchange: (e) => tune(key, cur?.mode || S.radios[key].mode, +e.target.value) });
@@ -432,13 +434,21 @@ function tune(rig, mode, dwell = 20) {
 
 // ---------------------------------------------------------------- radio connections (CAT control, ports, audio)
 const RADIO_DEFAULTS = {
-  um435: { enabled: false, port: '', baud: 4800 },
+  um435: { enabled: false, port: '', baud: 4800, model: 'UM435' },
   ic9100: { enabled: false, port: '', baud: 19200, addr: '0x7C', audio: '', channel: 0, mode: 'ais-a', dwell: 20 },
   thd74: { enabled: false, port: '', baud: 9600, band: 'B', audio: '', channel: 0, mode: 'ais-b', dwell: 20 },
 };
 S.radios = Object.fromEntries(Object.entries(RADIO_DEFAULTS).map(([k, v]) => [k, { ...v, ...(S.radios?.[k] || {}) }]));
+// Band A can be any DSC radio with NMEA 0183 out. Wire colours are from each radio's owner's manual: check yours.
+const DSC_MODELS = {
+  UM435: { name: 'Uniden UM435', short: 'UM435', wiring: 'NMEA OUT wires → USB-NMEA (RS-422) adapter. Usually 4800 baud.' },
+  UM415: { name: 'Uniden UM415', short: 'UM415', wiring: 'White (NMEA OUT +) → adapter RX+ (A) · Brown (NMEA OUT −) → RX− (B) · Black + bare → GND · 4800 baud. Insulate the rest one by one: Yellow/Green are NMEA IN (GPS), Red/Blue the external speaker, Orange unused.' },
+  UM380: { name: 'Uniden UM380', short: 'UM380', wiring: 'NMEA OUT + and − → adapter RX+ / RX−, ground → GND, 4800 baud. Check the wire colours in the owner\'s manual.' },
+  OTHER: { name: 'DSC radio (NMEA 0183 out)', short: 'DSC radio', wiring: 'Any make: NMEA OUT + → adapter RX+ (A), NMEA OUT − → RX− (B), ground → GND. 4800 baud is standard (38400 on some newer radios).' },
+};
+const dscModel = () => DSC_MODELS[S.radios?.um435?.model] || DSC_MODELS.UM435;
 const RADIO_INFO = {
-  um435: ['Uniden UM435 · Band A · DSC watch', 'NMEA OUT wires → USB-NMEA (RS-422) adapter. Usually 4800 baud.'],
+  get um435() { const m = dscModel(); return [`${m.name} · Band A · DSC watch`, m.wiring]; },
   ic9100: ['Icom IC-9100 · Band B · CI-V (CAT) + USB audio', 'One USB cable. Menu: CI-V USB Echo Back OFF, CI-V baud 19200, address 7C.'],
   thd74: ['Kenwood TH-D74 · Band C · USB COM (CAT) + USB audio', 'Micro-USB. Menu 980 = COM+AF/IF Output, Menu 102 = Detect, 9600 baud.'],
 };
@@ -446,7 +456,7 @@ let radiosDirty = false, stationInfo = null;
 function renderRadios() {
   const r = S.radios;
   const field = (key, name, label, input, tip) => el('label', { title: tip }, label, input);
-  const bind = (key, name, conv = (v) => v) => (e) => { r[key][name] = e.target.type === 'checkbox' ? e.target.checked : conv(e.target.value); radiosDirty = true; save(); if (!$('#radios-cmdline').hidden) showCmd(); };
+  const bind = (key, name, conv = (v) => v) => (e) => { r[key][name] = e.target.type === 'checkbox' ? e.target.checked : conv(e.target.value); radiosDirty = true; save(); if (!$('#radios-cmdline').hidden) showCmd(); if (name === 'model') { renderRadios(); renderRx(); renderUsb(); } };
   const sel = (key, name, opts) => el('select', { onchange: bind(key, name, (v) => (/^\d+(\.\d+)?$/.test(v) ? +v : v)) }, opts.map(([v, t]) => { const o = el('option', { value: String(v), text: t }); if (String(r[key][name]) === String(v)) o.selected = true; return o; }));
   const txt = (key, name, list, ph) => el('input', { value: String(r[key][name] ?? ''), list, placeholder: ph, oninput: bind(key, name) });
   const bauds = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].map((b) => [b, String(b)]);
@@ -456,6 +466,7 @@ function renderRadios() {
     const on = el('input', { type: 'checkbox', onchange: bind(key, 'enabled') }); on.checked = !!c.enabled;
     const cols = [field(key, 'port', key === 'um435' ? 'Serial port' : 'Control (CAT) port', txt(key, 'port', 'port-list', key === 'thd74' ? 'COM5 or /dev/ttyACM0' : key === 'ic9100' ? 'COM4 or /dev/ttyUSB1' : 'COM3 or /dev/ttyUSB0'), 'The serial / USB COM port of this radio on the station PC or Pi'),
       field(key, 'baud', 'Baud rate', sel(key, 'baud', bauds), 'Must match the radio\'s setting')];
+    if (key === 'um435') cols.unshift(field(key, 'model', 'Radio', sel(key, 'model', Object.entries(DSC_MODELS).map(([v, m]) => [v, m.name])), 'Which DSC radio is on Band A (sets the wiring guide)'));
     if (key === 'ic9100') cols.push(field(key, 'addr', 'CI-V address', txt(key, 'addr', null, '0x7C'), 'IC-9100 default 0x7C'));
     if (key === 'thd74') cols.push(field(key, 'band', 'Band', sel(key, 'band', [['B', 'B (0.1–524 MHz, HF too)'], ['A', 'A (VHF/UHF)']]), 'TH-D74 band Marine Monitor tunes'));
     if (key !== 'um435') cols.push(
@@ -490,6 +501,62 @@ $('#radios-form').addEventListener('submit', (e) => {
   $('#radios-msg').textContent = 'Sent to the station: it reconnects the radios and saves the settings.'; toast('Radio settings sent to the station');
 });
 renderRadios();
+/** One NMEA line heard by radio (station helper or this device's USB port): AIS targets, DSC calls, AIS distress devices. */
+function handleNmea(line, extra = {}) {
+  const a = decoder.push(line);
+  if (a?.mmsi && a.lat != null) { localRf.set(a.mmsi, { ...(localRf.get(a.mmsi) || {}), ...a, age: 0 }); refreshTargets(); }
+  else if (a?.mmsi) { const o = localRf.get(a.mmsi); if (o) Object.assign(o, a); }
+  const d = parseDsc(line); if (d) { localAlerts.unshift({ ...d, to: extra.to || null, area: extra.area || null, at: Date.now(), id: `l${Date.now()}${Math.random()}`, src: 'rf' }); renderAlerts(); }
+  if (a?.distress) { localAlerts.unshift({ kind: 'ais', level: 'distress', mmsi: String(a.mmsi), device: a.kind, text: a.safetyText || `${a.kind} active`, lat: a.lat, lon: a.lon, at: Date.now(), id: `l${a.mmsi}`, src: 'rf' }); renderAlerts(); }
+  return d;
+}
+
+// ---------------------------------------------------------------- direct USB capture (no station helper)
+// The DSC radio's NMEA OUT → USB RS-422 adapter → this computer. Web Serial: Chrome / Edge on a computer, and the
+// Windows app. Listen only: nothing is ever written to the port.
+const usb = { port: null, reader: null, lines: 0, dsc: 0, bad: 0, last: '', on: false };
+const nmeaOk = (l) => { const m = /^[$!]([^*]*)\*([0-9A-Fa-f]{2})\s*$/.exec(l); if (!m) return !/\*/.test(l); let c = 0; for (const ch of m[1]) c ^= ch.charCodeAt(0); return c === parseInt(m[2], 16); };
+function renderUsb() {
+  const box = $('#usb-card'); if (!box) return;
+  const can = 'serial' in navigator;
+  $('#usb-wiring').textContent = dscModel().wiring;
+  $('#usb-connect').disabled = !can || usb.on; $('#usb-stop').disabled = !usb.on;
+  $('#usb-status').textContent = !can ? 'Direct USB capture needs Chrome or Edge on a computer, or the Marine Monitor Windows app. On phones, use the station helper instead.'
+    : usb.on ? `Listening at ${$('#usb-baud').value} baud · ${usb.lines} sentences · ${usb.dsc} DSC calls${usb.bad ? ` · ${usb.bad} checksum errors` : ''}${usb.last ? ` · last: ${usb.last.slice(0, 60)}` : ''}`
+    : 'Not connected. Plug in the USB RS-422 adapter, then press Connect and choose its port.';
+}
+async function usbConnect() {
+  try {
+    const port = await navigator.serial.requestPort();
+    await port.open({ baudRate: +$('#usb-baud').value || 4800 });
+    Object.assign(usb, { port, on: true, lines: 0, dsc: 0, bad: 0, last: '' }); renderUsb(); toast('USB NMEA connected');
+    const reader = port.readable.pipeThrough(new TextDecoderStream()).getReader(); usb.reader = reader;
+    let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += value; const parts = buf.split(/\r?\n/); buf = parts.pop().slice(-1000);
+      for (const raw of parts) {
+        const line = raw.trim(); if (!/^[$!]/.test(line)) continue;
+        usb.lines += 1; usb.last = line;
+        if (!nmeaOk(line)) { usb.bad += 1; continue; }
+        rfFeedAt = Date.now();
+        if (handleNmea(line)) usb.dsc += 1;
+      }
+      renderUsb();
+    }
+  } catch (e) { if (e?.name !== 'NotFoundError') toast(`USB: ${e.message}`); }
+  await usbStop(true);
+}
+async function usbStop(quiet) {
+  const { reader, port } = usb; usb.reader = null; usb.port = null; usb.on = false;
+  try { await reader?.cancel(); } catch { /* closed */ }
+  try { await port?.close(); } catch { /* closed */ }
+  renderUsb(); if (!quiet) toast('USB NMEA disconnected');
+}
+$('#usb-connect').addEventListener('click', usbConnect);
+$('#usb-stop').addEventListener('click', () => usbStop(false));
+renderUsb();
+
 function connectRx() {
   try { rxWs?.close(); } catch { /* ignore */ }
   rxWs = null; renderRx();
@@ -504,13 +571,7 @@ function connectRx() {
       if (m.station) { stationInfo = m.station; if (!radiosDirty && m.station.config) { for (const k of Object.keys(RADIO_DEFAULTS)) S.radios[k] = { ...RADIO_DEFAULTS[k], ...m.station.config[k] }; save(); } renderRadios(); }
       renderRx(); return;
     }
-    if (m.type === 'nmea') {
-      const a = decoder.push(m.line);
-      if (a?.mmsi && a.lat != null) { localRf.set(a.mmsi, { ...(localRf.get(a.mmsi) || {}), ...a, age: 0 }); refreshTargets(); }
-      else if (a?.mmsi) { const o = localRf.get(a.mmsi); if (o) Object.assign(o, a); }
-      const d = parseDsc(m.line); if (d) { localAlerts.unshift({ ...d, to: m.to || null, area: m.area || null, at: Date.now(), id: `l${Date.now()}${Math.random()}`, src: 'rf' }); renderAlerts(); }
-      if (a?.distress) { localAlerts.unshift({ kind: 'ais', level: 'distress', mmsi: String(a.mmsi), device: a.kind, text: a.safetyText || `${a.kind} active`, lat: a.lat, lon: a.lon, at: Date.now(), id: `l${a.mmsi}`, src: 'rf' }); renderAlerts(); }
-    }
+    if (m.type === 'nmea') handleNmea(m.line, m);
     if (m.type === 'picture') { addPictures([m]); toast(`Picture received from ${m.call || '?'}`); return; }
     if (m.type === 'alert') {
       const p = m.kind === 'navtex' ? parseNavtex(m.text || '') : m.kind === 'epirb' ? parseBeaconHex(m.hex || '') : m.kind === 'egc' ? { kind: 'egc', level: 'safety', body: m.text } : null;

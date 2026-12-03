@@ -5,7 +5,7 @@ Coast-watch receiver app for **Ocean City coastal station, 8PFX** (Barbados): vi
 **Station area:** grid squares **GK03ec** (Bridgetown, south-west) to **GK03ff** (Bathsheba, north-east). Bearings and ranges are measured from the south-west square by default (Settings → *Bearings measured from*).
 
 **Radios:**
-- **Band A, Uniden UM435:** a type-approved DSC Class D radio. It keeps a constant watch on Ch 70 and sends every DSC call it receives to Marine Monitor (`$CDDSC`, NMEA OUT, 4800 baud). DSC calls are transmitted only by this radio.
+- **Band A, any DSC radio with NMEA 0183 out** (Uniden UM435, UM415, UM380 or another make): choose it under Receiver → Radio connections. The UM435 is a type-approved DSC Class D radio. It keeps a constant watch on Ch 70 and sends every DSC call it receives to Marine Monitor (`$CDDSC`, NMEA OUT, 4800 baud). DSC calls are transmitted only by this radio.
 - **Band B, Icom IC-9100:** used as a software receiver. Marine Monitor tunes it over CI-V and decodes its USB audio itself:
   - AIS scan (Ch 87B ⇄ 88B), or AIS 1 or AIS 2 on its own;
   - VHF DSC Ch 70, or AIS + DSC in turn;
@@ -75,6 +75,22 @@ IC-9100 menu settings:
 Use `--audio` to choose the sound device if the radio isn't the default one. For the TH-D74 add `--d74-port COM5 --d74-audio "TH-D74" --d74-mode ais-b`. Modes: `ais-scan`, `ais-a`, `ais-b`, `dsc70`, `ais-dsc`, `hf-dsc`.
 
 > The IC-9100's main receiver hears one frequency at a time, so AIS scan catches each AIS channel about half the time. FM audio filtering also limits AIS decoding (9600 baud). Busy waters need a dedicated dual-channel AIS receiver such as a dAISy or an RTL-SDR with AIS-catcher; those feed the same helper over UDP 10110. DSC (1200 and 100 baud) decodes well from the IC-9100.
+
+#### Uniden UM415 (or any DSC radio) straight into a computer (1.5)
+No station helper needed: **Receiver → Direct USB capture** reads the radio's NMEA OUT through a USB RS-422 adapter in the Windows app, or in Chrome/Edge on a computer. Listen only.
+
+| UM415 accessory wire | Function | USB RS-422 adapter |
+|---|---|---|
+| White | NMEA OUT + | RX+ (A) |
+| Brown | NMEA OUT − | RX− (B) |
+| Black + bare | Ground | GND |
+| Yellow / Green | NMEA IN + / − (GPS in) | spare: TX+ / TX− later |
+| Red / Blue | External speaker + / − | insulate each one |
+| Orange | not used | insulate |
+
+Set the adapter to RS-422 (4-wire) and 4800 baud. If nothing arrives, swap RX+ and RX−. Colours vary between radio versions: check your owner's manual.
+
+The release also has **MarineMonitor-<version>-DSC-Monitor-Lite.zip**: a single-page DSC/NMEA monitor (`tools/dsc-monitor.html`) for any computer with Chrome or Edge, with demo mode, CSV/NMEA logs and a JSON WebSocket/BroadcastChannel feed for other apps.
 
 #### Changing radios from the app
 **Receiver → Radio connections** sets each radio:

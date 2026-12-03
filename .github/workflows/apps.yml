@@ -6,7 +6,7 @@ name: Marine Monitor apps
 on:
   push:
     branches: [main]
-    paths: ['apps/**', 'www/**', 'helper/**', 'pi/**', '.github/workflows/apps.yml']
+    paths: ['apps/**', 'www/**', 'helper/**', 'pi/**', 'tools/**', '.github/workflows/apps.yml']
   workflow_dispatch:
     inputs:
       release_tag:
@@ -151,6 +151,8 @@ jobs:
           git archive --format=zip --prefix=MarineMonitor/ -o artifacts/MarineMonitor-$V-source.zip HEAD
           mkdir -p pizip/MarineMonitor-Pi && cp -r helper pi/* pizip/MarineMonitor-Pi/ && rm -rf pizip/MarineMonitor-Pi/helper/__pycache__
           (cd pizip && zip -qr ../artifacts/MarineMonitor-$V-Pi.zip MarineMonitor-Pi)
+          mkdir -p litezip/MarineMonitor-DSC-Monitor-Lite && cp tools/dsc-monitor.html litezip/MarineMonitor-DSC-Monitor-Lite/
+          (cd litezip && zip -qr ../artifacts/MarineMonitor-$V-DSC-Monitor-Lite.zip MarineMonitor-DSC-Monitor-Lite)
           cd artifacts
           [ -f MarineMonitor.apk ] && zip -q MarineMonitor-$V-Android.zip MarineMonitor.apk
           ls MarineMonitor-*.exe >/dev/null 2>&1 && zip -q MarineMonitor-$V-Windows.zip MarineMonitor-*.exe
@@ -180,6 +182,8 @@ jobs:
             | **MarineMonitor-${{ steps.v.outputs.version }}-Android.zip / -Windows.zip / -iPhone.zip** | The same apps zipped, for sending by WhatsApp or email |
             | **Windows app** | Includes the station helper: tick *Run the station on this PC* (Receiver tab) on the PC the radios are plugged into - AIS, DSC and COFDMTV pictures, no Python needed |
             | **MarineMonitor-${{ steps.v.outputs.version }}-Pi.zip** | Raspberry Pi station: the helper for the UM435, IC-9100 and TH-D74 with a one-step installer (`sudo ./install.sh`) |
+            | **MarineMonitor-${{ steps.v.outputs.version }}-DSC-Monitor-Lite.zip** | One-page DSC/NMEA monitor for a DSC radio's NMEA OUT on a USB RS-422 adapter (UM415, UM435, any make): open it in Chrome or Edge on a computer |
+            | **New in 1.5** | Uniden UM415 (and any NMEA 0183 DSC radio) on Band A, and *Direct USB capture* in the Receiver tab: the Windows app reads the radio's USB adapter itself |
             | **MarineMonitor-${{ steps.v.outputs.version }}-source.zip** | Everything: the app, the relay and the station helper (UM435 + IC-9100 software receiver) |
             | **MarineMonitor-iPhone-unsigned.ipa** | iPhone: must be signed with an Apple Developer account before installing |
 

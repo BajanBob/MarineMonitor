@@ -76,7 +76,19 @@ app.whenReady().then(() => {
     if (!file.startsWith(WWW)) return new Response('not found', { status: 404 });
     return net.fetch(pathToFileURL(file).toString());
   });
-  session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false)); // needs none
+  // Direct USB capture (Receiver tab): Web Serial to the DSC radio's USB RS-422 adapter, listen only.
+  // Electron has no port chooser, so pick the adapter: an FTDI / Prolific / CH340 / CP210x serial chip first, else the first port.
+  const ses = session.defaultSession;
+  ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false)); // nothing else is needed
+  ses.setPermissionCheckHandler((_wc, perm, origin) => perm === 'serial' && String(origin).startsWith('app://local'));
+  ses.setDevicePermissionHandler((d) => d.deviceType === 'serial' && String(d.origin).startsWith('app://local'));
+  ses.on('select-serial-port', (event, ports, _wc, cb) => {
+    event.preventDefault();
+    const known = ['0403', '067b', '1a86', '10c4'];
+    const hex = (v) => (v == null ? '' : Number(v).toString(16).padStart(4, '0'));
+    const pick = ports.find((p) => known.includes(hex(p.vendorId))) || ports[0];
+    cb(pick ? pick.portId : '');
+  });
   createWindow();
 });
 app.on('window-all-closed', () => app.quit());

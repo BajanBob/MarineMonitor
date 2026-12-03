@@ -7,11 +7,12 @@ import asyncio, json, os, re, sys, threading
 import receiver
 
 DEFAULT = {
-    'um435':  {'enabled': False, 'port': '', 'baud': 4800},
+    'um435':  {'enabled': False, 'port': '', 'baud': 4800, 'model': 'UM435'},   # Band A: any DSC radio with NMEA 0183 out
     'ic9100': {'enabled': False, 'port': '', 'baud': 19200, 'addr': '0x7C', 'audio': '', 'channel': 0, 'mode': 'ais-a', 'dwell': 20},
     'thd74':  {'enabled': False, 'port': '', 'baud': 9600, 'band': 'B', 'audio': '', 'channel': 0, 'mode': 'ais-b', 'dwell': 20},
 }
 BAUDS = (1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200)
+DSC_MODELS = ('UM435', 'UM415', 'UM380', 'OTHER')
 LABELS = {'um435': 'UM435', 'ic9100': 'IC-9100', 'thd74': 'TH-D74'}
 
 
@@ -31,6 +32,7 @@ def clean(cfg):
                 except (TypeError, ValueError): x = v
             elif k == 'mode': x = x if x in receiver.PLANS else v
             elif k == 'band': x = 'A' if str(x).upper() == 'A' else 'B'
+            elif k == 'model': x = x if x in DSC_MODELS else v
             elif k == 'addr': x = x if re.fullmatch(r'0x[0-9A-Fa-f]{2}', str(x)) else v
             else: x = re.sub(r'[\x00-\x1f]', '', str(x or ''))[:160]   # port / audio names
             base[k] = x
